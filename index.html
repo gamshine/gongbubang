@@ -607,6 +607,7 @@ return `<h2>부모님 메뉴</h2>
 <div class="panel"><h3>최근 기록</h3>${rows.length?`<div class="tw"><table><thead><tr><th>날짜</th><th>푼 문제</th><th>정답률</th><th>출석</th><th>OX</th><th>영어</th></tr></thead><tbody>${rows.map(d=>{const x=S.days[d];return`<tr><td>${d.slice(5)}</td><td>${x.n}</td><td>${x.n?Math.round(x.ok/x.n*100)+'%':'-'}</td><td>${x.counted?'✓':''}</td><td>${x.ox?'✓':''}</td><td>${x.eng?'✓':x.engSkip?'건너뜀':''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">아직 기록이 없어요.</p>'}
 <p>과목별 맞힌 비율: ${['m','k','s'].map(s=>{const [a,b]=S.stats[s];return`${SUBJ[s].name} ${b?Math.round(a/b*100)+'% ('+a+'/'+b+')':'-'}`}).join(' · ')}</p><p>오답 노트 ${S.wrong.length}문제 · 정복한 개념 ${Object.values(S.mastery).filter(m=>m.s>=3).length}개</p></div>
 <div class="panel"><h3>가족 코드 (기기 연결)</h3>${cloudOn()?(famCode?`<p>이 기기의 가족 코드: <b class="jua" style="font-size:20px">${esc(famCode)}</b></p><p class="muted">다른 기기에서 이 코드를 넣으면 같은 기록을 써요.</p><button class="btn alt" data-a="famoff">이 기기 연결 끊기</button>`:'<p>아직 연결하지 않았어요.</p><button class="btn" data-a="famset">가족 코드 넣기</button>'):'<p class="muted">Supabase 설정 전이라 이 기기에만 저장돼요.</p>'}</div>
+<div class="panel"><h3>영어 목소리 (이 기기)</h3><p class="muted">가장 자연스러운 목소리가 자동으로 골라져 있어요. 바꾸면 바로 들려줘요.</p>${voiceSel()}<div class="btns"><button class="btn alt" data-a="say" data-t="Hello! How are you today?">${IC.spk} 들어 보기</button></div></div>
 <div class="panel"><h3>설정</h3><form data-f="pin2" class="ansrow"><input id="pin2" inputmode="numeric" maxlength="4" type="password" placeholder="새 비밀번호 4자리" style="width:200px;border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink)"><button class="btn alt" type="submit">비밀번호 바꾸기</button></form>
 <div class="btns"><button class="btn alt" data-a="rename">이름 바꾸기</button><button class="btn alt" data-a="reset" style="color:var(--bad)">모든 기록 지우기</button></div>${V.confirmReset?`<div class="fb no"><div class="h">정말 지울까요?</div><p>포인트, 출석, 오답 노트, 숙련도 별이 모두 지워지고 되돌릴 수 없어요.</p><div class="btns"><button class="btn" style="background:var(--bad);color:#fff" data-a="reset2">네, 모두 지워요</button><button class="btn alt" data-a="reset0">아니요</button></div></div>`:''}</div>`};
 
@@ -614,7 +615,21 @@ return `<h2>부모님 메뉴</h2>
 function pickPhrase(){const d=day();let tag='g';if(d.n>=5&&d.ok/d.n<.5)tag='t';else{const s=Object.entries(d.subj).sort((a,b)=>b[1]-a[1])[0];if(s)tag=s[0]}const recent=S.eng.seen.slice(-10).map(x=>x.id);const pool=ENG.filter(e=>e.tag===tag&&!recent.includes(e.id));return pick(pool.length?pool:ENG.filter(e=>!recent.includes(e.id)).length?ENG.filter(e=>!recent.includes(e.id)):ENG)}
 let E=null;
 function say(text){if(tts){tts.speak(text,{language:'en',rate:.85}).catch(()=>fallbackSay(text))}else fallbackSay(text)}
-function fallbackSay(text){try{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.85;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast('이 기기에서는 소리를 낼 수 없어요. 글자를 보고 읽어요.')}}
+/* 영어 목소리: 기기에 있는 음성 중 가장 자연스러운 원어민 음성을 고르고, 부모님 메뉴에서 바꿀 수 있어요 (기기마다 저장) */
+const VKEY='gbb-voice';let VOICES=[];
+const BADV=/\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Kathy|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley|eSpeak)\b/i;
+function vScore(v){const n=v.name,l=(v.lang||'').replace('_','-');let s=0;
+if(/^en-US/i.test(l))s+=40;else if(/^en-(GB|AU|CA|IE|NZ)/i.test(l))s+=25;else if(/^en/i.test(l))s+=10;else return -1;
+if(/Natural|Neural/i.test(n))s+=60;if(/Premium/i.test(n))s+=55;if(/Enhanced|Siri/i.test(n))s+=45;
+if(/^Google/i.test(n))s+=40;if(/Online/i.test(n))s+=30;
+if(/\b(Ava|Samantha|Allison|Zoe|Evan|Nathan|Joelle|Susan|Tom|Serena|Karen|Daniel|Moira|Aria|Jenny|Guy|Emma|Jessa|Michelle)\b/i.test(n))s+=20;
+if(BADV.test(n))s-=80;if(v.localService===false)s+=5;return s}
+function loadVoices(){try{VOICES=speechSynthesis.getVoices().filter(v=>vScore(v)>=0).sort((a,b)=>vScore(b)-vScore(a))}catch(e){VOICES=[]}const el=document.querySelector('[data-voice]');if(el)el.outerHTML=voiceSel()}
+function bestVoice(){let want='';try{want=localStorage.getItem(VKEY)||''}catch(e){}return (want&&VOICES.find(v=>v.name===want))||VOICES[0]||null}
+function voiceSel(){if(!VOICES.length)return '<p class="muted" data-voice="">이 기기에서 쓸 수 있는 영어 목소리를 찾지 못했어요.</p>';const cur=bestVoice();return `<select data-voice="1" style="max-width:100%;border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink)">${VOICES.map(v=>`<option value="${esc(v.name)}" ${cur&&v.name===cur.name?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select>`}
+try{loadVoices();speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){}
+document.addEventListener('change',e=>{if(!e.target.matches('select[data-voice]'))return;try{localStorage.setItem(VKEY,e.target.value)}catch(x){}fallbackSay('Hello! Nice to meet you.')});
+function fallbackSay(text){try{if(!VOICES.length)loadVoices();const u=new SpeechSynthesisUtterance(text);const v=bestVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=.9;u.pitch=1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){toast('이 기기에서는 소리를 낼 수 없어요. 글자를 보고 읽어요.')}}
 function openEng(){const p=pickPhrase();const tag=p.tag;const opts=shuffle([p.en,...shuffle(ENGX).slice(0,2)]);E={p,step:1,said:false,q:ENGQ[tag],opts,pick:null};heard='';renderEng()}
 function renderEng(){if(!E){$('#modal').innerHTML='';return}const p=E.p;let body='';
 if(E.step===1)body=`<h2>오늘의 영어 한마디</h2><p class="muted">1. 듣기</p><p class="en">${esc(p.en)}</p><p>${esc(p.ko)}</p><button class="btn" data-a="say" data-t="${esc(p.en)}">${IC.spk} 들어 보기</button><div class="btns"><button class="btn go" data-a="estep" data-n="2">다음: 따라 말하기</button></div>`;
