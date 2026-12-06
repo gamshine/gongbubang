@@ -1,0 +1,17 @@
+# Supabase 무료 프로젝트가 7일 동안 쓰이지 않으면 일시 정지되는 것을 막기 위해
+# 3일마다 데이터베이스를 한 번 불러 줍니다. (선택 사항)
+name: supabase-keepalive
+on:
+  schedule:
+    - cron: "17 3 */3 * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        run: |
+          curl -sS -X POST "${{ secrets.SUPABASE_URL }}/rest/v1/rpc/get_state" \
+            -H "apikey: ${{ secrets.SUPABASE_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d '{"code":"keepalive-ping-0000"}'
